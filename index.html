@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+
+<html lang="en">
+    
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Anniston Water Line Breaks with Soil Corrosivity Zones</title>
+        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+        <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+        <script src="https://jsdelivr.net"></script>
+
+        <style>
+            html, body 
+            {
+                height: 100%;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                flex-direction: column;
+            }           
+            #map { height: 100vh; }
+            h1 { margin-left: 25px; }
+
+            /* Legend Styles */
+            .legend {
+                background: white;
+                padding: 10px;
+                border-radius: 5px;
+                box-shadow: 0 0 15px rgba(0,0,0,0.2);
+                font-family: Arial, sans-serif;
+                font-size: 12px;
+                line-height: 1.4;
+            }
+
+            .legend h4 {
+                margin: 0 0 8px 0;
+                font-size: 14px;
+                border-bottom: 1px solid #ddd;
+                padding-bottom: 5px;
+            }
+
+            .legend h5 {
+                margin: 10px 0 5px 0;
+                font-size: 12px;
+                font-weight: bold;
+            }
+
+            .legend-item {
+                margin-bottom: 6px;
+                display: flex;
+                align-items: center;
+            }
+
+            .legend-color {
+                width: 12px;
+                height: 12px;
+                margin-right: 8px;
+                border-radius: 50%;
+                border: 2px solid #333;
+            }
+        </style>
+    </head>
+    
+    <body>
+        <h1>Anniston Water Line Breaks with Soil Corrosivity Zones</h1>
+        <div id="map"></div>
+        
+        <script>
+            
+            // Initialize the map
+            var map = L.map('map', { zoomSnap: 0.25 }).setView([33.66, -85.85], 12);
+            map.setZoom(map.getZoom() + 0.75);
+
+            // Add OpenStreetMap tiles
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', 
+            {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+
+            // Add legend control
+            var legend = L.control({position: 'topleft'});
+            legend.onAdd = function(map) {
+                var div = L.DomUtil.create('div', 'legend');
+                div.id = 'map-legend';
+                div.innerHTML = `
+                    <h4>Legend</h4>
+                    <h5>Pipe Materials</h5>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #0066CC;"></div>
+                        <span>Plastic</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #666666;"></div>
+                        <span>Metal</span>
+                    </div>
+                    <h5>Corrosion Zones</h5>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: red;"></div>
+                        <span>High</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: yellow;"></div>
+                        <span>Moderate</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: green;"></div>
+                        <span>Low</span>
+                    </div>
+                    <h5>Water Lines</h5>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: black; width: 20px; height: 2px;"></div>
+                        <span>Water Lines</span>
+                    </div>
+                    <h5>Boundaries</h5>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: grey; width: 20px; height: 2px;"></div>
+                        <span>Anniston Boundary</span>
+                    </div>
+                    <h5>Heatmap Density</h5>
+                    <div style="display:flex; align-items:center; gap:5px; margin-bottom:3px;">
+                        <div style="width:120px; height:12px; border-radius:4px; background: linear-gradient(to right, #0000ff, #00ff00, #ffff00, #ff0000);"></div>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; width:120px; font-size:10px;">
+                        <span>Low</span><span>High</span>
+                    </div>
+                `;
+                return div;
+            };
+            legend.addTo(map);
+
+            
+            Promise.all([
+
+                fetch('Geofiles/corrosionzones_smooth_smaller.geojson')
+                    .then(response => response.json()),
+
+                fetch('Geofiles/anniston_boundaries.geojson')
+                    .then(response => response.json()),   
+                
+                fetch('Geofiles/waterlines_.geojson')
+                    .then(response => response.json()),                                               
+                
+                fetch('Geofiles/servicebreaks_wcorrosivity_.geojson')
+                    .then(response => response.json())    
+            
+            ]).then(([corrosionData, boundariesData, linesData, pointsData]) => 
+            {
+                // Process corrosion zones
+                var corrosionLayer = L.geoJSON(corrosionData, 
+                {
+                    style: function(feature) 
+                    {
+                        if (feature.properties && feature.properties['ClassName'] === 'High')
+                        {
+                            return {
+                                color: '#d94a4a',
+                                weight: 0.8,
+                                opacity: 0.35,
+                                fillColor: 'red',
+                                fillOpacity: 0.18
+                            };
+                        }
+                        if (feature.properties && feature.properties['ClassName'] === 'Moderate')
+                        {
+                            return {
+                                color: '#d9d46b',
+                                weight: 0.8,
+                                opacity: 0.35,
+                                fillColor: 'yellow',
+                                fillOpacity: 0.18
+                            };
+                        }
+                        if (feature.properties && feature.properties['ClassName'] === 'Low')
+                        {
+                            return {
+                                color: '#6bd96b',
+                                weight: 0.8,
+                                opacity: 0.35,
+                                fillColor: 'green',
+                                fillOpacity: 0.18
+                            };
+                        }
+                    },
+                    
+                    onEachFeature: function(feature, layer) 
+                    {
+                        if (feature.properties && feature.properties['ClassName'] === 'High')                           
+                            layer.bindPopup('High Corrosion Zone');
+                        
+                        if (feature.properties && feature.properties['ClassName'] === 'Moderate')
+                            layer.bindPopup('Moderate Corrosion Zone');
+                        
+                        if (feature.properties && feature.properties['ClassName'] === 'Low')
+                            layer.bindPopup('Low Corrosion Zone');
+                    }
+                }).addTo(map);
+
+                var boundariesLayer = L.geoJSON(boundariesData, 
+                {
+                    style: function(feature) 
+                    {
+                        return {
+                            color: 'black',
+                            weight: 3,
+                            opacity: 0.8,
+                            fill: false
+                        };
+                    },
+                    
+                    onEachFeature: function(feature, layer) 
+                    {
+                        layer.bindPopup('Anniston Boundary');
+                    }
+                }).addTo(map);
+
+                var waterlinesLayer = L.geoJSON(linesData, 
+                {
+                    style: function(feature) 
+                    {
+                        return {
+                            color: 'black',
+                            weight: 1,
+                            opacity: 0.7
+                        };
+                    },
+                    
+                    onEachFeature: function(feature, layer) 
+                    {
+                        if (feature.properties) 
+                        {
+                            var size = feature.properties['Size'] || 'Unknown';
+                            var elevation = feature.properties['SystemElev'] || 'Unknown';
+
+                            var popupContent = '<strong>Waterline</strong><br>' +
+                                               'Size: ' + size + '<br>' +
+                                               'System Elevation: ' + elevation;
+
+                            layer.bindPopup(popupContent);
+                        }
+                    }
+                }).addTo(map);
+
+                var serviceBreaksLayer = L.geoJSON(pointsData, 
+                {
+                    pointToLayer: function(feature, latlng) 
+                    {
+                        var material = feature.properties['Extract_Water_S1.Material'];
+                        var isPlastic = material === 'Plastic';
+                        
+                        var color, fillColor;
+                        if (isPlastic) {
+                            color = '#0066CC'; // Blue for plastic
+                            fillColor = '#0066CC';
+                        } else {
+                            color = '#666666'; // Gray for metal
+                            fillColor = '#666666';
+                        }
+                        
+                        return L.circleMarker(latlng, 
+                        {
+                            color: color,
+                            fillColor: fillColor,
+                            fillOpacity: 0.7,
+                            radius: 3,
+                            weight: 2
+                        });
+                    },
+                    
+                    onEachFeature: function(feature, layer) 
+                    {
+                        if (feature.properties) 
+                        {
+                            var material = feature.properties['Extract_Water_S1.Material'];
+                            var materialCategory = material || 'Unknown';
+                            var breakDateValue = feature.properties['Extract_Water_S1.F2'];
+                            var breakDate = breakDateValue ? new Date(breakDateValue).toLocaleDateString('en-US') : 'Unknown';
+                            
+                            var size = feature.properties['Extract_Water_S1.SIZE_MAIN'] || 'Unknown';
+                            var street = feature.properties['Extract_Water_S1.STREET_NUM'] + ' ' +
+                                        feature.properties['Extract_Water_S1.STREET_NAM'];
+                            
+                            var popupContent = '<strong>Service Break</strong><br>' +
+                                             'Street: ' + street + '<br>' +
+                                             'Material: ' + materialCategory + '<br>' +
+                                             'Break Date: ' + breakDate + '<br>' +
+                                             'Size: ' + size;
+
+                            layer.bindPopup(popupContent);
+
+                            var tooltipContent = 'Material: ' + materialCategory;
+                            layer.bindTooltip(tooltipContent, { direction: 'top', offset: [0, -10] });
+
+                            layer.on('mouseover', function() {
+                                this.openTooltip();
+                            });
+                            layer.on('mouseout', function() {
+                                this.closeTooltip();
+                            });
+                        }                                                   
+                    }
+                }).addTo(map);
+
+                // Create heatmap layer from service breaks
+                var heatmapData = pointsData.features.map(function(feature) {
+                    var coords = feature.geometry.coordinates;
+                    return [coords[1], coords[0]]; // Leaflet.heat expects [lat, lng]
+                });
+
+                var heatmapLayer = L.heatLayer(heatmapData, {
+                    radius: 20,
+                    blur: 12,
+                    max: 1.0,
+                    minOpacity: 0.4,
+                    gradient: {0.3: '#0000ff', 0.55: '#00ff00', 0.8: '#ffff00', 1.0: '#ff0000'}
+                });
+
+                // Add layer control
+                var overlays = {
+                    "Corrosion Zones": corrosionLayer,
+                    "Anniston Boundaries": boundariesLayer,
+                    "Water Lines": waterlinesLayer,
+                    "Service Breaks": serviceBreaksLayer,
+                    "Service Breaks Heatmap": heatmapLayer
+                };
+
+                L.control.layers(null, overlays).addTo(map);
+            
+            
+            }).catch(error => 
+            {
+                console.error('Error loading GeoJSON data:', error);
+            });
+
+        </script>
+    </body>
+
+</html>
+</content>
